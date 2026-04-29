@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>PolicyLens — NLP Policy Summarizer</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@300;400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
+
+  <style>
+    :root {
+      --ink:      #0e0e0f;
+      --paper:    #f5f1eb;
+      --cream:    #ede8df;
+      --warm-mid: #c9bfad;
+      --accent:   #c0392b;
+      --accent-dk:#922b21;
+      --teal:     #1a6b5e;
+      --teal-lt:  #e3f0ee;
+      --gold:     #b7860b;
+      --border:   #d5cec3;
+
+      --font-display: 'Playfair Display', Georgia, serif;
+      --font-body:    'Instrument Sans', sans-serif;
+      --font-mono:    'DM Mono', monospace;
+
+      --radius: 4px;
+      --shadow: 0 2px 12px rgba(14,14,15,.08), 0 1px 3px rgba(14,14,15,.05);
+      --shadow-lg: 0 8px 40px rgba(14,14,15,.14);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-body);
+      background: var(--paper);
+      color: var(--ink);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Noise texture */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+      pointer-events: none;
+    }
+
+    .page { position: relative; z-index: 1; }
+
+    /* ── Header ── */
+    header {
+      border-bottom: 2px solid var(--ink);
+      padding: 0 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      background: var(--paper);
+      position: sticky; top: 0; z-index: 100;
+    }
+    .logo-block {
+      display: flex; align-items: baseline; gap: .6rem;
+      padding: 1.1rem 0;
+    }
+    .logo-block .logo {
+      font-family: var(--font-display);
+      font-size: 1.9rem; font-weight: 900;
+      letter-spacing: -.03em; color: var(--ink);
+    }
+    .logo-block .logo span { color: var(--accent); }
+    .logo-block .tagline {
+      font-family: var(--font-mono); font-size: .68rem;
+      color: var(--warm-mid); letter-spacing: .08em;
+      text-transform: uppercase;
+      border-left: 1px solid var(--border); padding-left: .6rem;
+    }
+    header nav {
+      font-family: var(--font-mono); font-size: .72rem;
+      letter-spacing: .06em; text-transform: uppercase; color: var(--warm-mid);
+    }
+
+    /* ── Hero ── */
+    .hero {
+      border-bottom: 1px solid var(--border);
+      padding: 3.5rem 2rem 3rem;
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 2rem 4rem; max-width: 1120px; margin: 0 auto;
+    }
+    .hero-text h1 {
+      font-family: var(--font-display);
+      font-size: clamp(2.2rem, 4vw, 3.6rem);
+      font-weight: 900; line-height: 1.08; letter-spacing: -.03em;
+    }
+    .hero-text h1 em { font-style: italic; color: var(--accent); }
+    .hero-text p {
+      margin-top: 1.2rem; color: #555;
+      line-height: 1.7; font-size: .95rem; max-width: 42ch;
+    }
+    .hero-meta { display: flex; flex-direction: column; justify-content: flex-end; gap: 1.2rem; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .pill {
+      font-family: var(--font-mono); font-size: .68rem;
+      letter-spacing: .05em; text-transform: uppercase;
+      padding: .3rem .8rem; border-radius: 99px;
+      border: 1px solid var(--border); background: var(--cream); color: #666;
+    }
+    .pill.accent { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .pill.teal   { background: var(--teal);   color: #fff; border-color: var(--teal); }
+
+    /* ── Main grid ── */
+    .main-grid {
+      max-width: 1120px; margin: 0 auto;
+      padding: 2.5rem 2rem 4rem;
+      display: grid; grid-template-columns: 380px 1fr;
+      gap: 2rem; align-items: start;
+    }
+
+    /* ── Panel ── */
+    .panel {
+      background: #fff; border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
+    }
+    .panel-head {
+      background: var(--ink); color: #fff;
+      padding: .8rem 1.2rem;
+      display: flex; align-items: center; gap: .6rem;
+    }
+    .panel-head .ph-title {
+      font-family: var(--font-mono); font-size: .72rem;
+      letter-spacing: .08em; text-transform: uppercase;
+    }
+    .panel-head .ph-num {
+      font-family: var(--font-display); font-size: 1.1rem;
+      font-weight: 700; color: var(--accent); margin-right: .3rem;
+    }
+    .panel-body { padding: 1.4rem; }
+
+    /* ── Upload zone ── */
+    .upload-zone {
+      border: 2px dashed var(--border); border-radius: var(--radius);
+      padding: 2rem 1.5rem; text-align: center; cursor: pointer;
+      transition: border-color .2s, background .2s;
+      background: var(--cream); position: relative;
+    }
+    .upload-zone:hover, .upload-zone.drag { border-color: var(--accent); background: #fdf5f5; }
+    .upload-zone input[type=file] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+    }
+    .upload-icon { font-size: 2.2rem; margin-bottom: .5rem; }
+    .upload-zone p { font-size: .82rem; color: #777; margin-top: .3rem; }
+    .upload-zone .filename {
+      margin-top: .8rem; font-family: var(--font-mono);
+      font-size: .75rem; color: var(--teal); font-weight: 500;
+    }
+
+    /* ── Form ── */
+    label {
+      display: block; font-family: var(--font-mono); font-size: .7rem;
+      letter-spacing: .06em; text-transform: uppercase; color: #888;
+      margin-bottom: .4rem; margin-top: 1.1rem;
+    }
+    textarea {
+      width: 100%; border: 1px solid var(--border); border-radius: var(--radius);
+      padding: .65rem .8rem; font-family: var(--font-body); font-size: .85rem;
+      background: var(--cream); color: var(--ink); resize: vertical;
+      transition: border-color .2s;
+    }
+    textarea:focus { outline: none; border-color: var(--teal); background: #fff; }
+
+    /* ── Button ── */
+    .btn {
+      display: inline-flex; align-items: center; gap: .5rem;
+      padding: .75rem 1.4rem; border-radius: var(--radius); border: none;
+      cursor: pointer; font-family: var(--font-mono); font-size: .78rem;
+      letter-spacing: .06em; text-transform: uppercase; font-weight: 500;
+      transition: transform .15s, box-shadow .15s, background .15s;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: var(--accent); color: #fff;
+      width: 100%; justify-content: center; margin-top: 1.3rem;
+      box-shadow: 0 2px 8px rgba(192,57,43,.3);
+    }
+    .btn-primary:hover { background: var(--accent-dk); box-shadow: 0 4px 16px rgba(192,57,43,.4); }
+    .btn-primary:disabled { background: var(--warm-mid); cursor: not-allowed; box-shadow: none; }
+    .btn-secondary {
+      background: var(--cream); color: var(--ink);
+      border: 1px solid var(--border); font-size: .72rem;
+    }
+    .btn-secondary:hover { background: var(--border); }
+
+    /* ── Progress ── */
+    .progress-wrap { display: none; margin-top: 1rem; }
+    .progress-wrap.show { display: block; }
+    .progress-label { font-family: var(--font-mono); font-size: .7rem; color: #888; margin-bottom: .4rem; letter-spacing: .04em; }
+    .progress-bar-bg { height: 4px; background: var(--cream); border-radius: 99px; overflow: hidden; }
+    .progress-bar-fill {
+      height: 100%; background: linear-gradient(90deg, var(--teal), var(--accent));
+      border-radius: 99px; width: 0%; transition: width .4s ease;
+      animation: progress-pulse 1.8s infinite;
+    }
+    @keyframes progress-pulse { 0%,100%{opacity:1} 50%{opacity:.6} }
+
+    /* ── Results ── */
+    .results-panel { display: none; }
+    .results-panel.show { display: block; }
+
+    /* ── Metrics ── */
+    .metrics-grid {
+      display: grid; grid-template-columns: repeat(5, 1fr);
+      gap: .8rem; margin-bottom: 1.4rem;
+    }
+    .metric-card {
+      background: var(--cream); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: .8rem .6rem; text-align: center;
+    }
+    .metric-card .mc-label {
+      font-family: var(--font-mono); font-size: .62rem;
+      letter-spacing: .06em; text-transform: uppercase; color: #999; margin-bottom: .3rem;
+    }
+    .metric-card .mc-val { font-family: var(--font-display); font-size: 1.55rem; font-weight: 700; }
+    .mc-val.good { color: var(--teal); }
+    .mc-val.mid  { color: var(--gold); }
+    .mc-val.low  { color: var(--accent); }
+
+    /* ── Bar chart ── */
+    .bar-chart { margin-bottom: 1.6rem; }
+    .bar-row { display: grid; grid-template-columns: 80px 1fr 52px; align-items: center; gap: .6rem; margin-bottom: .5rem; }
+    .bar-label { font-family: var(--font-mono); font-size: .68rem; text-transform: uppercase; color: #777; letter-spacing: .04em; text-align: right; }
+    .bar-track { background: var(--cream); border-radius: 99px; height: 8px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 99px; transition: width 1s cubic-bezier(.22,.61,.36,1); }
+    .bar-val { font-family: var(--font-mono); font-size: .72rem; color: var(--ink); font-weight: 500; }
+
+    /* ── Compression ring ── */
+    .compression-block {
+      display: flex; align-items: center; gap: 1.2rem;
+      background: var(--cream); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1rem 1.2rem; margin-bottom: 1.4rem;
+    }
+    .ring-wrap { position: relative; width: 72px; height: 72px; flex-shrink: 0; }
+    .ring-wrap svg { width: 72px; height: 72px; transform: rotate(-90deg); }
+    .ring-bg { fill: none; stroke: var(--border); stroke-width: 6; }
+    .ring-fg { fill: none; stroke: var(--teal); stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset 1s ease; }
+    .ring-label {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--font-display); font-size: .9rem; font-weight: 700; color: var(--teal);
+    }
+    .compression-stats { flex: 1; }
+    .compression-stats h3 { font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; margin-bottom: .2rem; }
+    .compression-stats p { font-size: .8rem; color: #777; line-height: 1.5; }
+
+    /* ── Tabs ── */
+    .summary-tabs {
+      display: flex; gap: 0; border-bottom: 1px solid var(--border); margin-bottom: 1.2rem;
+    }
+    .tab-btn {
+      padding: .6rem 1.1rem; font-family: var(--font-mono); font-size: .7rem;
+      letter-spacing: .06em; text-transform: uppercase; border: none;
+      background: transparent; color: #999; cursor: pointer;
+      border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s;
+    }
+    .tab-btn.active { color: var(--ink); border-bottom-color: var(--accent); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .summary-text {
+      font-size: .88rem; line-height: 1.8; color: #333;
+      background: var(--cream); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1.1rem 1.2rem;
+      max-height: 320px; overflow-y: auto; white-space: pre-wrap;
+    }
+    .copy-row { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .6rem; }
+
+    /* ── Logs ── */
+    .logs-block {
+      font-family: var(--font-mono); font-size: .72rem;
+      background: var(--ink); color: #b0ffd0;
+      border-radius: var(--radius); padding: 1rem;
+      max-height: 180px; overflow-y: auto; line-height: 1.7; margin-top: .8rem;
+    }
+    .logs-block .log-err { color: #ff8888; }
+    .logs-block .log-ok  { color: #80ffa0; }
+
+    /* ── Empty state ── */
+    .empty-state {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; text-align: center; padding: 4rem 2rem;
+      color: var(--warm-mid); border: 1px dashed var(--border);
+      border-radius: var(--radius); background: var(--cream);
+    }
+    .empty-state .big-char {
+      font-family: var(--font-display); font-size: 5rem; font-weight: 900;
+      color: var(--border); line-height: 1; margin-bottom: .5rem;
+    }
+    .empty-state p { font-size: .85rem; color: #aaa; max-width: 30ch; }
+
+    /* ── Pipeline steps ── */
+    .step { display: flex; gap: .8rem; align-items: flex-start; }
+    .step-num {
+      width: 24px; height: 24px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: .7rem; font-weight: 700; flex-shrink: 0; color: #fff;
+    }
+    .step-body strong { font-size: .82rem; display: block; }
+    .step-body span { font-size: .76rem; color: #888; }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed; bottom: 1.5rem; right: 1.5rem;
+      background: var(--ink); color: #fff;
+      padding: .7rem 1.2rem; border-radius: var(--radius);
+      font-family: var(--font-mono); font-size: .75rem;
+      box-shadow: var(--shadow-lg); z-index: 999;
+      opacity: 0; transform: translateY(8px);
+      transition: opacity .25s, transform .25s; pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* ── Responsive ── */
+    @media (max-width: 860px) {
+      .hero { grid-template-columns: 1fr; }
+      .main-grid { grid-template-columns: 1fr; }
+      .metrics-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    @media (max-width: 520px) {
+      header { flex-direction: column; align-items: flex-start; padding: .8rem 1rem; }
+      .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--cream); }
+    ::-webkit-scrollbar-thumb { background: var(--warm-mid); border-radius: 99px; }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-block">
+      <span class="logo">Policy<span>Lens</span></span>
+      <span class="tagline">NLP Summarization · Smart Governance</span>
+    </div>
+    <nav>BART + PEGASUS · ROUGE · BLEU · BERTScore</nav>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-text">
+      <h1>Intelligent<br/><em>Policy</em><br/>Summarizer</h1>
+      <p>Upload government policy documents (PDF) and get concise, accurate summaries using a two-stage NLP pipeline — BART for extraction, PEGASUS for abstraction.</p>
+    </div>
+    <div class="hero-meta">
+      <div class="pill-row">
+        <span class="pill accent">BART-Large-CNN</span>
+        <span class="pill teal">PEGASUS-XSum</span>
+        <span class="pill">ROUGE-1/2/L</span>
+        <span class="pill">BLEU</span>
+        <span class="pill">BERTScore F1</span>
+      </div>
+      <p style="font-size:.8rem;color:#999;line-height:1.6;">Designed for Delhi Housing &amp; Urban Development policy documents. Compresses large PDFs by up to 96% while preserving policy intent.</p>
+    </div>
+  </section>
+
+  <!-- Main grid -->
+  <div class="main-grid">
+
+    <!-- LEFT: Controls -->
+    <aside>
+      <div class="panel" style="margin-bottom:1.2rem;">
+        <div class="panel-head">
+          <span class="ph-num">01</span>
+          <span class="ph-title">Upload Document</span>
+        </div>
+        <div class="panel-body">
+          <div class="upload-zone" id="uploadZone">
+            <input type="file" id="fileInput" accept=".pdf"/>
+            <div class="upload-icon">📄</div>
+            <strong style="font-size:.85rem;">Drop PDF here or click to browse</strong>
+            <p>Policy documents, government reports, urban plans</p>
+            <div class="filename" id="fileLabel">No file selected</div>
+          </div>
+
+          <label for="referenceText">Reference Summary (optional — for scoring)</label>
+          <textarea id="referenceText" rows="5"
+            placeholder="Paste a human-written reference summary here to compute ROUGE, BLEU and BERTScore…"></textarea>
+
+          <button class="btn btn-primary" id="submitBtn" disabled>
+            ⚡ Run Summarization
+          </button>
+
+          <div class="progress-wrap" id="progressWrap">
+            <div class="progress-label" id="progressLabel">Uploading PDF…</div>
+            <div class="progress-bar-bg">
+              <div class="progress-bar-fill" id="progressFill" style="width:5%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pipeline panel -->
+      <div class="panel">
+        <div class="panel-head">
+          <span class="ph-num">→</span>
+          <span class="ph-title">Pipeline</span>
+        </div>
+        <div class="panel-body" style="display:flex;flex-direction:column;gap:.85rem;padding-top:1rem;">
+          <div class="step">
+            <div class="step-num" style="background:var(--accent);">1</div>
+            <div class="step-body"><strong>PDF Extraction</strong><span>PyMuPDF reads all pages into raw text</span></div>
+          </div>
+          <div class="step">
+            <div class="step-num" style="background:var(--accent);">2</div>
+            <div class="step-body"><strong>Chunking (800 words)</strong><span>Document split into model-safe windows</span></div>
+          </div>
+          <div class="step">
+            <div class="step-num" style="background:var(--teal);">3</div>
+            <div class="step-body"><strong>BART Extraction</strong><span>facebook/bart-large-cnn pulls key sentences</span></div>
+          </div>
+          <div class="step">
+            <div class="step-num" style="background:var(--teal);">4</div>
+            <div class="step-body"><strong>PEGASUS Abstraction</strong><span>google/pegasus-xsum rewrites for fluency</span></div>
+          </div>
+          <div class="step">
+            <div class="step-num" style="background:var(--gold);">5</div>
+            <div class="step-body"><strong>Refinement + Dedup</strong><span>Multi-stage pass removes repeated sentences</span></div>
+          </div>
+          <div class="step">
+            <div class="step-num" style="background:var(--gold);">6</div>
+            <div class="step-body"><strong>Evaluation</strong><span>ROUGE · BLEU · BERTScore vs reference</span></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT: Results -->
+    <main>
+      <div class="empty-state" id="emptyState">
+        <div class="big-char">§</div>
+        <p>Upload a PDF policy document and click <strong>Run Summarization</strong> to see results here.</p>
+      </div>
+
+      <div class="results-panel" id="resultsPanel">
+
+        <!-- Compression ring -->
+        <div class="panel" style="margin-bottom:1.2rem;">
+          <div class="panel-head">
+            <span class="ph-num">◎</span>
+            <span class="ph-title">Compression Efficiency</span>
+          </div>
+          <div class="panel-body">
+            <div class="compression-block">
+              <div class="ring-wrap">
+                <svg viewBox="0 0 72 72">
+                  <circle class="ring-bg" cx="36" cy="36" r="30"/>
+                  <circle class="ring-fg" id="ringFg" cx="36" cy="36" r="30"
+                    stroke-dasharray="188.5" stroke-dashoffset="188.5"/>
+                </svg>
+                <div class="ring-label" id="ringLabel">0%</div>
+              </div>
+              <div class="compression-stats">
+                <h3 id="compressionTitle">Compression</h3>
+                <p id="compressionDesc">Waiting for results…</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scores -->
+        <div class="panel" id="scoresPanel" style="margin-bottom:1.2rem;display:none;">
+          <div class="panel-head">
+            <span class="ph-num">📊</span>
+            <span class="ph-title">Evaluation Scores</span>
+          </div>
+          <div class="panel-body">
+            <div class="metrics-grid" id="metricsGrid"></div>
+            <div class="bar-chart" id="barChart"></div>
+          </div>
+        </div>
+
+        <!-- Summary output -->
+        <div class="panel" style="margin-bottom:1.2rem;">
+          <div class="panel-head">
+            <span class="ph-num">02</span>
+            <span class="ph-title">Summary Output</span>
+          </div>
+          <div class="panel-body">
+            <div class="summary-tabs">
+              <button class="tab-btn active" data-tab="final">Final Summary</button>
+              <button class="tab-btn" data-tab="combined">Combined (pre-refine)</button>
+            </div>
+            <div class="tab-panel active" id="tab-final">
+              <div class="summary-text" id="finalSummaryText"></div>
+              <div class="copy-row">
+                <button class="btn btn-secondary" onclick="copyText('finalSummaryText')">📋 Copy</button>
+                <button class="btn btn-secondary" onclick="downloadText('finalSummaryText','final_summary.txt')">⬇ Download</button>
+              </div>
+            </div>
+            <div class="tab-panel" id="tab-combined">
+              <div class="summary-text" id="combinedSummaryText"></div>
+              <div class="copy-row">
+                <button class="btn btn-secondary" onclick="copyText('combinedSummaryText')">📋 Copy</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Logs -->
+        <div class="panel">
+          <div class="panel-head">
+            <span class="ph-num">🖥</span>
+            <span class="ph-title">Processing Logs</span>
+          </div>
+          <div class="panel-body" style="padding:.8rem;">
+            <div class="logs-block" id="logsBlock">— awaiting run —</div>
+          </div>
+        </div>
+
+      </div><!-- /results-panel -->
+    </main>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // ── No hardcoded localhost — API calls use relative URLs since
+  //    Flask serves both the HTML and the API from the same origin ──
+
+  const fileInput  = document.getElementById('fileInput');
+  const fileLabel  = document.getElementById('fileLabel');
+  const submitBtn  = document.getElementById('submitBtn');
+  const uploadZone = document.getElementById('uploadZone');
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) {
+      fileLabel.textContent = fileInput.files[0].name;
+      submitBtn.disabled = false;
+    }
+  });
+
+  uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag'); });
+  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag'));
+  uploadZone.addEventListener('drop', e => {
+    e.preventDefault(); uploadZone.classList.remove('drag');
+    const f = e.dataTransfer.files[0];
+    if (f && f.name.endsWith('.pdf')) {
+      fileInput.files = e.dataTransfer.files;
+      fileLabel.textContent = f.name;
+      submitBtn.disabled = false;
+    }
+  });
+
+  // Tabs
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // Progress
+  let _progressTimer = null;
+  function startProgress() {
+    const fill  = document.getElementById('progressFill');
+    const label = document.getElementById('progressLabel');
+    document.getElementById('progressWrap').classList.add('show');
+    const steps = [
+      [5,  'Uploading PDF…'],
+      [18, 'Extracting text…'],
+      [32, 'Chunking document…'],
+      [50, 'Running BART extraction…'],
+      [70, 'Running PEGASUS abstraction…'],
+      [84, 'Refining summary…'],
+      [92, 'Evaluating scores…'],
+      [97, 'Almost done…']
+    ];
+    let si = 0;
+    _progressTimer = setInterval(() => {
+      if (si < steps.length) {
+        fill.style.width  = steps[si][0] + '%';
+        label.textContent = steps[si][1];
+        si++;
+      }
+    }, 1800);
+  }
+  function endProgress(success) {
+    clearInterval(_progressTimer);
+    const fill  = document.getElementById('progressFill');
+    const label = document.getElementById('progressLabel');
+    fill.style.width  = '100%';
+    label.textContent = success ? '✅ Done!' : '❌ Error';
+    setTimeout(() => {
+      document.getElementById('progressWrap').classList.remove('show');
+      fill.style.width = '0%';
+    }, 1500);
+  }
+
+  // Ring
+  function setRing(retainedPct) {
+    const reducedPct  = 100 - retainedPct;
+    const circumference = 188.5;
+    const dashOffset  = circumference * (1 - reducedPct / 100);
+    document.getElementById('ringFg').style.strokeDashoffset = dashOffset;
+    document.getElementById('ringLabel').textContent = reducedPct.toFixed(1) + '%';
+  }
+
+  // Score rendering
+  function gradeClass(key, val) {
+    if (key === 'bertscore_f1') return val >= .8 ? 'good' : val >= .65 ? 'mid' : 'low';
+    return val >= .25 ? 'good' : val >= .1 ? 'mid' : 'low';
+  }
+  function renderScores(scores) {
+    const rows = [
+      { label:'ROUGE-1',   key:'rouge1',       color:'#FF6B6B' },
+      { label:'ROUGE-2',   key:'rouge2',       color:'#FFD93D' },
+      { label:'ROUGE-L',   key:'rougeL',       color:'#6BCB77' },
+      { label:'BLEU',      key:'bleu',         color:'#4D96FF' },
+      { label:'BERTScore', key:'bertscore_f1', color:'#845EC2' },
+    ];
+
+    document.getElementById('metricsGrid').innerHTML = rows.map(r => `
+      <div class="metric-card">
+        <div class="mc-label">${r.label}</div>
+        <div class="mc-val ${gradeClass(r.key, scores[r.key])}">${scores[r.key].toFixed(3)}</div>
+      </div>
+    `).join('');
+
+    document.getElementById('barChart').innerHTML = rows.map(r => `
+      <div class="bar-row">
+        <div class="bar-label">${r.label}</div>
+        <div class="bar-track">
+          <div class="bar-fill" style="background:${r.color};width:0%"
+            data-target="${(scores[r.key] * 100).toFixed(1)}"></div>
+        </div>
+        <div class="bar-val">${scores[r.key].toFixed(3)}</div>
+      </div>
+    `).join('');
+
+    document.getElementById('scoresPanel').style.display = '';
+    requestAnimationFrame(() => {
+      document.querySelectorAll('.bar-fill').forEach(el => {
+        el.style.width = el.dataset.target + '%';
+      });
+    });
+  }
+
+  function renderLogs(logs) {
+    document.getElementById('logsBlock').innerHTML =
+      logs.map(l => `<div class="${l.includes('⚠') ? 'log-err' : 'log-ok'}">${l}</div>`).join('');
+  }
+
+  // Main submit — uses relative URL /api/summarize
+  submitBtn.addEventListener('click', async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    const reference = document.getElementById('referenceText').value.trim();
+    submitBtn.disabled = true;
+    startProgress();
+
+    document.getElementById('emptyState').style.display  = 'none';
+    document.getElementById('resultsPanel').classList.remove('show');
+
+    const fd = new FormData();
+    fd.append('file', file);
+    if (reference) fd.append('reference', reference);
+
+    try {
+      // Relative URL — works regardless of port/host
+      const res  = await fetch('/api/summarize', { method: 'POST', body: fd });
+      const data = await res.json();
+
+      if (!data.success) throw new Error(data.error || 'Unknown error');
+
+      setRing(data.compression_ratio);
+      document.getElementById('compressionTitle').textContent =
+        `${(100 - data.compression_ratio).toFixed(1)}% Reduced`;
+      document.getElementById('compressionDesc').textContent =
+        `Original: ${data.original_length.toLocaleString()} chars → ` +
+        `Summary: ${data.summary_length.toLocaleString()} chars · ` +
+        `${data.summaries_generated} of ${data.num_chunks} chunks summarized`;
+
+      document.getElementById('finalSummaryText').textContent    = data.final_summary;
+      document.getElementById('combinedSummaryText').textContent = data.combined_summary;
+
+      if (data.scores) renderScores(data.scores);
+      else document.getElementById('scoresPanel').style.display = 'none';
+
+      renderLogs(data.chunk_logs || []);
+
+      document.getElementById('resultsPanel').classList.add('show');
+      endProgress(true);
+      showToast('✅ Summarization complete');
+
+    } catch(err) {
+      endProgress(false);
+      showToast('❌ ' + err.message);
+      document.getElementById('emptyState').style.display = '';
+      console.error(err);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  function copyText(id) {
+    navigator.clipboard.writeText(document.getElementById(id).textContent)
+      .then(() => showToast('Copied to clipboard'));
+  }
+  function downloadText(id, filename) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([document.getElementById(id).textContent], {type:'text/plain'}));
+    a.download = filename; a.click();
+  }
+
+  let _toastTimer;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+  }
+</script>
+</body>
+</html>
